@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Estoque Pro - Final</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/quagga/0.12.1/quagga.min.js"></script>
+    <style>
+        :root {
+            --primary: #2c3e50;
+            --accent: #3498db;
+            --success: #27ae60;
+            --danger: #e74c3c;
+            --light: #ecf0f1;
+            --warning: #f39c12;
+        }
+
+        body { font-family: 'Segoe UI', sans-serif; background: var(--light); margin: 0; padding: 20px; }
+        .container { max-width: 800px; margin: auto; }
+        
+        h1 { text-align: center; color: var(--primary); }
+
+        /* Dashboard Atualizado para 4 colunas */
+        .dashboard {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 10px;
+            margin-bottom: 10px;
+            background: white;
+            padding: 15px;
+            border-radius: 8px;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+        }
+        @media (min-width: 600px) { .dashboard { grid-template-columns: repeat(4, 1fr); } }
+
+        .stat-card { text-align: center; border-right: 1px solid #eee; }
+        .stat-card:last-child { border: none; }
+        .stat-card small { color: #7f8c8d; display: block; font-size: 0.75em; text-transform: uppercase; }
+        .stat-card span { font-weight: bold; font-size: 1.1em; color: var(--primary); }
+
+        #interactive.viewport { width: 100%; height: 250px; border: 2px solid var(--accent); margin-bottom: 20px; position: relative; background: #000; border-radius: 8px; overflow: hidden; }
+        #interactive.viewport canvas, video { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; }
+
+        .category-folder { background: white; margin-bottom: 10px; border-radius: 8px; overflow: hidden; box-shadow: 0 2px 5px rgba(0,0,0,0.05); }
+        .folder-header { background: #f8f9fa; padding: 15px; cursor: pointer; display: flex; justify-content: space-between; align-items: center; font-weight: bold; border-bottom: 1px solid #eee; }
+        .folder-content { padding: 10px; display: none; }
+        .folder-content.active { display: block; }
+
+        .product-item { display: flex; justify-content: space-between; align-items: center; padding: 10px; border-bottom: 1px solid #eee; flex-wrap: wrap; }
+        .product-info { flex: 1; min-width: 150px; }
+        
+        .btn-group { display: flex; gap: 5px; margin-top: 5px; }
+        .btn-group button { cursor: pointer; padding: 8px 10px; border: none; border-radius: 4px; color: white; font-weight: bold; font-size: 0.85em; }
+        .btn-sell { background: var(--success); }
+        .btn-edit { background: var(--warning); }
+        .btn-del { background: var(--danger); }
+
+        #modal { display: none; position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); background: white; padding: 20px; box-shadow: 0 0 20px rgba(0,0,0,0.3); z-index: 100; width: 90%; max-width: 400px; border-radius: 8px; max-height: 90vh; overflow-y: auto; }
+        input { width: 100%; padding: 12px; margin: 8px 0; box-sizing: border-box; border: 1px solid #ccc; border-radius: 4px; }
+        .overlay { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); z-index: 99; }
+        
+        .admin-btns { display: flex; gap: 10px; margin-bottom: 20px; }
+        .btn-clear { background: #7f8c8d; color: white; border: none; padding: 10px; border-radius: 5px; cursor: pointer; flex: 1; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>Estoque Pro 📦</h1>
+
+    <div class="dashboard">
+        <div class="stat-card"><small>Custo</small><span id="totalCusto">R$ 0,00</span></div>
+        <div class="stat-card"><small>Bruto</small><span id="totalBruto">R$ 0,00</span></div>
+        <div class="stat-card"><small>Lucro</small><span id="totalLucro" style="color: var(--success);">R$ 0,00</span></div>
+        <div class="stat-card"><small>Vendidos</small><span id="totalItens">0</span></div>
+    </div>
+
+    <div class="admin-btns">
+        <button class="btn-clear" onclick="limparVendas()">🧹 Limpar Vendas</button>
+        <button class="btn-clear" style="background: #e74c3c;" onclick="resetTotal()">⚠️ Reset Total</button>
+    </div>
+
+    <button onclick="startScanner()" style="width: 100%; padding: 15px; background: var(--primary); color: white; border: none; border-radius: 8px; margin-bottom: 10px; font-size: 16px; font-weight: bold;">📷 ESCANEAR CÓDIGO</button>
+    <div id="interactive" class="viewport"></div>
+
+    <div id="estoque-lista"></div>
+</div>
+
+<div class="overlay" id="overlay"></div>
+<div id="modal">
+    <h3 id="modal-title">Cadastro/Edição</h3>
+    <input type="text" id="p-ean" placeholder="Código de Barras">
+    <input type="text" id="p-nome" placeholder="Nome do Produto">
+    <input type="text" id="p-marca" placeholder="Marca">
+    <input type="text" id="p-cat" placeholder="Categoria">
+    <input type="number" id="p-estoque" placeholder="Qtd em Estoque">
+    <input type="number" id="p-v-custo" placeholder="Preço de Custo">
+    <input type="number" id="p-v-venda" placeholder="Preço de Venda">
+    <button onclick="salvarProduto()" style="width: 100%; padding: 12px; background: var(--success); color: white; border: none; border-radius: 4px; font-weight: bold;">Salvar Produto</button>
+    <button onclick="fecharModal()" style="width: 100%; padding: 10px; background: #999; color: white; border: none; border-radius: 4px; margin-top: 8px;">Cancelar</button>
+</div>
+
+<script>
+    let db = JSON.parse(localStorage.getItem('meuEstoque')) || [];
+    let vendas = JSON.parse(localStorage.getItem('minhasVendas')) || { custo: 0, bruto: 0, itens: 0 };
+    let isProcessing = false;
+    let editIndex = null; // Para saber se estamos editando ou criando
+
+    function startScanner() {
+        Quagga.init({
+            inputStream: { 
+                name: "Live", 
+                type: "LiveStream", 
+                target: document.querySelector('#interactive'),
+                constraints: { facingMode: "environment" }
+            },
+            decoder: { readers: ["ean_reader", "code_128_reader"] }
+        }, function(err) {
+            if (err) { alert("Câmera não encontrada."); return; }
+            Quagga.start();
+        });
+
+        Quagga.onDetected(function(data) {
+            if (isProcessing) return;
+            const code = data.codeResult.code;
+            isProcessing = true;
+            Quagga.stop();
+            processarCodigo(code);
+        });
+    }
+
+    function processarCodigo(ean) {
+        const produto = db.find(p => p.ean === ean);
+        if (produto) {
+            solicitarQuantidade(ean);
+        } else {
+            alert("Produto novo detectado!");
+            abrirModal(ean);
+        }
+        setTimeout(() => { isProcessing = false; }, 1000);
+    }
+
+    function solicitarQuantidade(ean) {
+        const produto = db.find(p => p.ean === ean);
+        let qtd = prompt(`Produto: ${produto.nome}\nEstoque atual: ${produto.estoque}\n\nQuantas unidades deseja vender?`, "1");
+        
+        if (qtd === null) return;
+        
+        qtd = parseInt(qtd);
+        if (isNaN(qtd) || qtd <= 0) {
+            alert("Quantidade inválida.");
+        } else if (qtd > produto.estoque) {
+            alert("Erro: Estoque insuficiente!");
+        } else {
+            efetivarVenda(ean, qtd);
+        }
+    }
+
+    function efetivarVenda(ean, qtd) {
+        const index = db.findIndex(p => p.ean === ean);
+        const produto = db[index];
+
+        db[index].estoque -= qtd;
+        vendas.bruto += (produto.venda * qtd);
+        vendas.custo += (produto.custo * qtd);
+        vendas.itens += qtd;
+
+        localStorage.setItem('meuEstoque', JSON.stringify(db));
+        localStorage.setItem('minhasVendas', JSON.stringify(vendas));
+        
+        render();
+    }
+
+    function abrirModal(ean = '', index = null) {
+        editIndex = index;
+        document.getElementById('modal').style.display = 'block';
+        document.getElementById('overlay').style.display = 'block';
+        
+        if (index !== null) {
+            const p = db[index];
+            document.getElementById('p-ean').value = p.ean;
+            document.getElementById('p-nome').value = p.nome;
+            document.getElementById('p-marca').value = p.marca;
+            document.getElementById('p-cat').value = p.categoria;
+            document.getElementById('p-estoque').value = p.estoque;
+            document.getElementById('p-v-custo').value = p.custo;
+            document.getElementById('p-v-venda').value = p.venda;
+        } else {
+            document.getElementById('p-ean').value = ean;
+        }
+    }
+
+    function fecharModal() {
+        document.getElementById('modal').style.display = 'none';
+        document.getElementById('overlay').style.display = 'none';
+        document.querySelectorAll('#modal input').forEach(i => i.value = '');
+        editIndex = null;
+    }
+
+    function salvarProduto() {
+        const ean = document.getElementById('p-ean').value;
+        const nome = document.getElementById('p-nome').value;
+        
+        if (!ean || !nome) { alert("Preencha Nome e Código."); return; }
+
+        const produtoData = {
+            ean: ean,
+            nome: nome,
+            marca: document.getElementById('p-marca').value,
+            categoria: document.getElementById('p-cat').value || 'Geral',
+            estoque: parseInt(document.getElementById('p-estoque').value) || 0,
+            custo: parseFloat(document.getElementById('p-v-custo').value) || 0,
+            venda: parseFloat(document.getElementById('p-v-venda').value) || 0
+        };
+
+        if (editIndex !== null) {
+            db[editIndex] = produtoData;
+        } else {
+            db.push(produtoData);
+        }
+        
+        localStorage.setItem('meuEstoque', JSON.stringify(db));
+        render();
+        fecharModal();
+    }
+
+    function excluirProduto(ean) {
+        if(confirm("Excluir este produto permanentemente?")) {
+            db = db.filter(p => p.ean !== ean);
+            localStorage.setItem('meuEstoque', JSON.stringify(db));
+            render();
+        }
+    }
+
+    function limparVendas() {
+        if(confirm("Deseja zerar o histórico de vendas (Lucro/Vendidos)?")) {
+            vendas = { custo: 0, bruto: 0, itens: 0 };
+            localStorage.setItem('minhasVendas', JSON.stringify(vendas));
+            render();
+        }
+    }
+
+    function resetTotal() {
+        if(confirm("⚠️ ATENÇÃO: Isso apagará TODOS os produtos e vendas. Confirmar?")) {
+            localStorage.clear();
+            location.reload();
+        }
+    }
+
+    function render() {
+        const container = document.getElementById('estoque-lista');
+        container.innerHTML = '';
+        const categorias = [...new Set(db.map(p => p.categoria))];
+        
+        categorias.forEach(cat => {
+            const produtosCat = db.filter(p => p.categoria === cat);
+            const folder = document.createElement('div');
+            folder.className = 'category-folder';
+            folder.innerHTML = `
+                <div class="folder-header" onclick="this.nextElementSibling.classList.toggle('active')">
+                    📁 ${cat.toUpperCase()} <span>(${produtosCat.length})</span>
+                </div>
+                <div class="folder-content">
+                    ${db.map((p, index) => {
+                        if (p.categoria !== cat) return '';
+                        return `
+                        <div class="product-item">
+                            <div class="product-info">
+                                <strong>${p.nome}</strong> [${p.marca}]<br>
+                                <small>Qtd: ${p.estoque} | Preço: R$ ${p.venda.toFixed(2)}</small>
+                            </div>
+                            <div class="btn-group">
+                                <button class="btn-sell" onclick="solicitarQuantidade('${p.ean}')">Vender</button>
+                                <button class="btn-edit" onclick="abrirModal('', ${index})">Editar</button>
+                                <button class="btn-del" onclick="excluirProduto('${p.ean}')"> Excluir </button>
+                            </div>
+                        </div>`;
+                    }).join('')}
+                </div>
+            `;
+            container.appendChild(folder);
+        });
+
+        document.getElementById('totalCusto').innerText = `R$ ${vendas.custo.toFixed(2)}`;
+        document.getElementById('totalBruto').innerText = `R$ ${vendas.bruto.toFixed(2)}`;
+        document.getElementById('totalLucro').innerText = `R$ ${(vendas.bruto - vendas.custo).toFixed(2)}`;
+        document.getElementById('totalItens').innerText = vendas.itens;
+    }
+
+    render();
+</script>
+</body>
+</html>
